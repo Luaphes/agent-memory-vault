@@ -16,7 +16,7 @@
 | | 系统每 30 分钟采集聊天消息、校验日志、把下一步转成提案 | `collect` · `validate` |
 | | 人或总控 agent 收口提案，接受的就是正式待办 | `inbox` |
 | **夜间消费** | 转日志 → LLM 提取（每条绑定来源）→ 建向量索引 → 刷新共享记忆 → 早上体检 | `raw-to-log` · `extract` · `embed-logs` · `embed-vault` · `refresh-memory` · `monitor` |
-| **随时读取** | 先看本地记忆 → 共享缓存 → 语义检索 → 关键词兜底 → 都没有就直说没有 | `query` · `shared-memory.md` |
+| **随时读取** | 本地记忆 → 共享缓存 → 语义检索 → 原始事件回溯 → 都没有就直说没有 | `memory` · `query` · `show` · `grep` |
 
 ## 架构
 
@@ -41,12 +41,16 @@
 - [docs/protocol.md](docs/protocol.md)：agent 接入协议与铁律
 - [docs/design-decisions.md](docs/design-decisions.md)：每条约束背后的真实问题
 - [templates/AGENTS.md](templates/AGENTS.md)：放到记忆主机上、新 agent 一读就会用的接入说明
+- [skills/](skills/)：三份可直接装进 agent 的 skill
+  - `memvault-trace`：留痕怎么写（事实 / 决策 / 知识 / 待办）
+  - `memvault-recall`：按层召回的 SOP（按意图选入口、知识→原文回溯、不编造）
+  - `memvault-ops`：管线运维与排障
 
 ## 快速开始
 
 ```bash
 git clone <this repo> && cd agent-memory-vault
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -e .    # 安装后有 memvault 命令；或 pip install -r requirements.txt
 
 mkdir -p ~/.memvault && cp config.example.yaml ~/.memvault/config.yaml
 # 编辑 ~/.memvault/config.yaml：llm / embedding 的 base_url 与 model；聊天数据源路径（可选）
@@ -89,8 +93,28 @@ bin/memvault extract --date 2026-01-15 && bin/memvault embed-vault && bin/memvau
 ### 随时：查记忆
 
 ```bash
-bin/memvault query "备份方案"              # 知识
-bin/memvault query "备份方案" --target logs # 原始事件
+bin/memvault memory 备份                   # L3：共享缓存按关键词过滤
+bin/memvault query "备份方案"              # L4：知识库语义检索（结果带 id:<trace_id>）
+bin/memvault show <trace_id>               # L4→L5：回溯原始完整事件
+bin/memvault grep restic --days 30         # L5：原始事件关键词搜索
+```
+
+完整召回规则见 [skills/memvault-recall](skills/memvault-recall/SKILL.md)。
+
+### 其他机器上的 agent
+
+```bash
+export MEMVAULT_REMOTE=memhost:/home/you/agent-memory-vault/bin/memvault
+memvault log --agent codex ...      # 和本地用法完全一样，自动经 ssh 在记忆主机执行
+```
+
+### 从旧部署迁移
+
+把旧库每张表导出成 JSONL（`vault_facts.jsonl` 等，字段同名），然后：
+
+```bash
+bin/memvault import-vault /path/to/export --dry-run && bin/memvault import-vault /path/to/export
+bin/memvault embed-vault            # 重建向量索引
 ```
 
 ## 接入新 agent / 新数据源
@@ -112,7 +136,8 @@ bin/memvault query "备份方案" --target logs # 原始事件
 .venv/bin/pip install pytest && .venv/bin/python -m pytest -q
 ```
 
-离线测试覆盖：事件校验；`log` 的默认值填充、拒绝不合规和重复事件；提案的收口流程；
+端到端测试会起一个本地假的 OpenAI 兼容服务，配合真实的 ChromaDB 跑通整条夜间链和语义检索（没装 chromadb 时自动跳过）。
+其余离线测试覆盖：事件校验；`log` 的默认值填充、拒绝不合规和重复事件；提案的收口流程；
 多进程并发追加不丢行；raw-to-log 的确定性 ID；validate 的隔离 / changelog / 提案；
 extract 的来源绑定与幂等，以及编造来源时整批拒绝；monitor 的日志解析。
 

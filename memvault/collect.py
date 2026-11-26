@@ -72,6 +72,9 @@ def archive_message(row):
     """写一条用户消息；返回是否新写入。只归档 user 消息，跳过命令和空内容。"""
     msg_id, session_id, role, content, timestamp, source = row[:6]
     content = content or ""
+    skip = settings()["sources"]["chat_db"].get("skip_session_prefixes") or []
+    if any(str(session_id or "").startswith(prefix) for prefix in skip):
+        return False
     timestamp = timestamp or time.time()
     source = source or settings()["sources"]["chat_db"].get("source_label", "chat")
     if role != "user" or content.startswith("/") or not content.strip():

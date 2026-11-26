@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-memory-vault"
+version = "0.1.0"
+description = "Shared-memory pipeline for multiple AI agents: unified event logs, nightly LLM extraction with provenance, vector recall."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = ["pyyaml>=6", "requests>=2.28", "chromadb>=0.5"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+memvault = "memvault.__main__:main"
+
+[tool.setuptools]
+packages = ["memvault"]
+
+[tool.setuptools.package-data]
+memvault = ["schema.sql"]

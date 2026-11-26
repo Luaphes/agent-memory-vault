@@ -45,9 +45,13 @@ ssh <HOST> '<REPO>/bin/memvault propose --agent <你的名字> --p P2 --project 
 按顺序，命中即停：
 
 1. 你自己的本地记忆 / 会话历史
-2. `ssh <HOST> 'cat <记忆根目录>/shared-memory.md'` —— 每晚刷新的高频知识
-3. `ssh <HOST> '<REPO>/bin/memvault query "<问题>"'` —— 语义检索，低相似度自动降级关键词
-4. 都没有 → 直接告诉用户「没有」，**不要编造**
+2. `memvault memory <关键词>` —— 每晚刷新的高频知识（按关键词过滤，不要整份读入）
+3. `memvault query "<问题>"` —— 知识库语义检索，低相似度自动降级关键词
+4. 要完整经过：`memvault show <结果里的 id>` 取原始事件；或 `memvault grep <关键词> --days 30`
+5. 都没有 → 直接告诉用户「没有」，**不要编造**
+
+（以上命令在其他机器上先设置 `MEMVAULT_REMOTE=<HOST>:<REPO>/bin/memvault`，或者写成 `ssh <HOST> '<REPO>/bin/memvault …'`。
+完整规则见仓库 skills/memvault-recall；留痕规则见 skills/memvault-trace。）
 
 ## 铁律
 

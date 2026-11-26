@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .config import settings
 
-SCHEMA_SQL = Path(__file__).resolve().parent.parent / "sql" / "schema.sql"
+SCHEMA_SQL = Path(__file__).with_name("schema.sql")
 
 # (表名, 类型标签, 正文字段)
 VAULT_TABLES = (

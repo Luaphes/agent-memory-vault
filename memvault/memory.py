@@ -64,6 +64,13 @@ def refresh():
         docs, metas = [d for d, _ in rows[:max_entries]], [{"type": t} for _, t in rows[:max_entries]]
         method = "sqlite fallback"
 
+    seen, unique = set(), []
+    for doc, meta in zip(docs, metas):          # 同一知识跨多天重复提取时只保留一条
+        key = " ".join(doc.split())
+        if key not in seen:
+            seen.add(key)
+            unique.append((doc, meta))
+    docs, metas = [d for d, _ in unique], [m for _, m in unique]
     lines = [HEADER.format(scopes="/".join(scopes), timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
              "| 类型 | 内容 |\n|------|------|\n"]
     for doc, meta in zip(docs, metas):

@@ -102,10 +102,13 @@ memvault inbox --status accepted        # 正式待办清单
 ```text
 ① agent 自己的本地记忆（自动带在上下文里，零成本）
 ② agent 自己的跨会话搜索
-③ 共享记忆缓存：ssh <记忆主机> 'cat <home>/shared-memory.md'
-④ 语义检索：ssh <记忆主机> 'python -m memvault query "<问题>"'   → top 5
-⑤ 关键词兜底：query 在相似度不足时自动降级
+③ 共享记忆缓存：memvault memory <关键词>          （按关键词过滤，不整份读入）
+④ 语义检索：    memvault query "<问题>"          （低相似度自动降级关键词）
+⑤ 原始事件：    memvault show <trace_id> / memvault grep <关键词>
 都没有 → 直说「没有」，绝不编造
+
+知识库条目是单句摘要；用户要完整经过时，拿检索结果里的 id 执行 memvault show 回溯原文。
+完整规则（按意图选入口、置信度、被推翻的决策）见 skills/memvault-recall。
 ```
 
 ## 四、铁律

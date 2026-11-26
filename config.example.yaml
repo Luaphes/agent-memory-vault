@@ -20,6 +20,7 @@ sources:
     path: null                # 例如 ~/bot/state.db；只读打开
     source_label: feishu      # sessions 表没有标题时的默认来源名
     agent: lark               # 转成事件时的 agent 名 / event_id 前缀
+    skip_session_prefixes: [cron_]  # 机器人自己的定时任务会话，不当作用户消息归档
 
 llm:                          # extract 用：OpenAI 兼容 chat completions
   base_url: https://api.example.com/v1

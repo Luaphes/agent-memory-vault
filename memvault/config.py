@@ -32,6 +32,8 @@ DEFAULTS = {
             "path": None,
             "source_label": "feishu",
             "agent": "lark",
+            # 机器人自己定时任务产生的会话不是用户消息，归档进来只会变成噪音（曾导致整天 0 条可提取、监控误报）
+            "skip_session_prefixes": ["cron_"],
         },
     },
     "llm": {

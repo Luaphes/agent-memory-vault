@@ -1,5 +1,12 @@
-"""memvault 命令入口：python -m memvault <command> [args]"""
+"""memvault 命令入口：python -m memvault <command> [args]
+
+远程模式：设置 MEMVAULT_REMOTE=<ssh 主机>[:<远端 memvault 路径>] 后，本机命令原样经 ssh 转发到记忆主机执行
+（stdin 一并转发）。远端路径默认 memvault（需在远端 PATH 上，或写成 host:/path/to/repo/bin/memvault）。
+"""
 import importlib
+import os
+import shlex
+import subprocess
 import sys
 
 COMMANDS = {
@@ -7,6 +14,10 @@ COMMANDS = {
     "log": "produce:log_main",
     "propose": "produce:propose_main",
     "inbox": "produce:inbox_main",
+    "memory": "recall:memory_main",
+    "show": "recall:show_main",
+    "grep": "recall:grep_main",
+    "import-vault": "migrate",
     "collect": "collect",
     "raw-to-log": "raw_to_log",
     "validate": "validate",
@@ -27,6 +38,12 @@ USAGE = """usage: python -m memvault <command> [args]
   propose         提一条待办提案
   inbox           收口提案：列出 / --accept / --reject / --done
 
+  随时读取（召回链路，见 skills/memvault-recall）
+  memory          L3：共享记忆缓存按关键词过滤
+  query           L4：语义检索，低相似度自动降级关键词
+  show            L4→L5：trace_id → 原始完整事件
+  grep            L5：原始事件日志关键词搜索
+
   日间生产（系统侧）与夜间消费
   collect         聊天库 → raw-input/（每 30 分钟）
   validate        logs 校验 + changelog + 待办提案（每 30 分钟）
@@ -35,10 +52,11 @@ USAGE = """usage: python -m memvault <command> [args]
   embed-logs      logs → 向量索引 log_entries（每晚）
   embed-vault     vault → 向量索引 vault（每晚，幂等兜底）
   refresh-memory  向量索引 top-N → shared-memory.md（每晚）
-  query           语义搜索（随时）
   monitor         夜间管线健康检查（每天早上）
+  import-vault    导入旧部署导出的知识库 JSONL
 
 配置：MEMVAULT_CONFIG=/path/to/config.yaml（默认 ./config.yaml 或 ~/.memvault/config.yaml）
+远程：MEMVAULT_REMOTE=<ssh 主机>[:<远端 memvault 路径>] —— 命令经 ssh 在记忆主机上执行
 """
 
 
@@ -48,6 +66,10 @@ def main(argv=None):
         print(USAGE)
         return 0 if argv and argv[0] in ("-h", "--help") else 2
     cmd, rest = argv[0], argv[1:]
+    remote = os.environ.get("MEMVAULT_REMOTE")
+    if remote:
+        host, _, remote_bin = remote.partition(":")
+        return subprocess.call(["ssh", host, shlex.join([remote_bin or "memvault", *argv])])
     if cmd == "init":
         from . import store
         from .config import settings

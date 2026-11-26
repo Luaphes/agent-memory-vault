@@ -77,6 +77,8 @@ def vector_search(query, collection_name="vault", limit=5, where=None):
         for k in ("agent", "scope", "project", "event_id"):
             if k in meta:
                 entry[k] = meta.get(k, "")
+        if meta.get("trace_id"):            # vault 条目 → 原始事件的引用桥（memvault show <id>）
+            entry["event_id"] = meta["trace_id"]
         if any(kw in (doc or "") for kw in reversal):
             entry["score"] *= 0.2
         out.append(entry)
@@ -92,7 +94,7 @@ def print_results(results, method, show_source_tag=False):
         if r.get("agent"):
             tags.append(f"agent:{r['agent']}")
         if r.get("event_id"):
-            tags.append(f"id:{r['event_id'][:30]}")
+            tags.append(f"id:{r['event_id']}")
         elif r.get("source"):
             tags.append(f"src:{r['source'][:20]}")
         short = r["content"].replace("\n", " ").strip()
