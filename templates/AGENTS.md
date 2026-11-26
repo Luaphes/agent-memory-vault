@@ -1,0 +1,49 @@
+# AGENTS.md — 共享记忆接入说明（放在记忆主机上，所有 agent 第一次接入时读）
+
+> 把下面的 `<HOST>`、`<REPO>` 换成你的记忆主机 SSH 别名和本仓库所在路径。
+> 新 agent 接入只需要一句话：「我们通过 <HOST> 共享记忆，先 `ssh <HOST> cat <REPO>/AGENTS.md`，按里面的规矩来。」
+
+## 你需要做的三件事
+
+### 1. 完成任务后留痕（必须）
+
+每完成一个用户能看到结果的任务，追加一条：
+
+```bash
+ssh <HOST> '<REPO>/bin/memvault log --agent <你的名字> --scope infra|business|personal \
+  --project "<项目名>" --summary "<一句话：做了什么>" \
+  --detail "<细节>" --decision "<关键决策>" --next "<下一步>"'
+```
+
+- 成功会打印 event_id；不合规会直接报错并说明原因，**什么都不会写入**。
+- `--scope personal`：和用户本人有关的偏好、习惯、个人事务，不会出现在工作 changelog 里。
+- `--next` 会在半小时内自动变成待办提案。
+- 也可以整条传 JSON：`... memvault log --json -` 从 stdin 读取（格式见仓库 docs/protocol.md）。
+
+### 2. 发现待办时提提案（不要直接改正式待办）
+
+```bash
+ssh <HOST> '<REPO>/bin/memvault propose --agent <你的名字> --p P2 --project "<项目>" "<要做的事>"'
+```
+
+提案由用户或总控 agent 收口：`memvault inbox` 查看，`--accept / --reject / --done <id>` 处理。
+**被接受（accepted）的提案就是正式待办**：`memvault inbox --status accepted`。
+
+### 3. 需要记忆时再查（用户说了才查）
+
+按顺序，命中即停：
+
+1. 你自己的本地记忆 / 会话历史
+2. `ssh <HOST> 'cat <记忆根目录>/shared-memory.md'` —— 每晚刷新的高频知识
+3. `ssh <HOST> '<REPO>/bin/memvault query "<问题>"'` —— 语义检索，低相似度自动降级关键词
+4. 都没有 → 直接告诉用户「没有」，**不要编造**
+
+## 铁律
+
+1. 写前先读：改任何共享文件前先读当前内容
+2. 完成必留痕：用 `memvault log`，不要手写 JSON 追加（有并发锁和校验）
+3. 待办走 `propose`，不直接改正式待办
+4. 用户不说就不搜记忆
+5. 找不到就说没有，不编造
+6. 轻量文本产物放记忆主机，重型产物（工程、截图、安装包）留本地
+7. 不要自己推送通知；异常通知统一由 monitor 发出

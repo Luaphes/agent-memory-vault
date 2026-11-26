@@ -9,6 +9,15 @@
 
 - 路径：`<home>/data/logs/YYYY-MM-DD.jsonl`，所有 agent 追加写同一个文件。
 - 时机：每完成一个用户可见的任务，追加一行。
+- 写法：用命令，不要手写 JSON 追加。命令会补默认值、先校验、不合规直接报错，多个 agent 同时写有文件锁：
+
+```bash
+memvault log --agent codex --scope infra --project home-server \
+  --summary "一句话：做了什么" --detail "细节" --decision "关键决策" --next "下一步"
+# 或整条传入：echo '<event json>' | memvault log --json -
+```
+
+完整事件格式：
 
 ```json
 {
@@ -40,8 +49,19 @@
 ### ② inbox —— 待办提案
 
 - 路径：`<home>/todos/inbox.jsonl`。
-- agent 发现「明天要做」「新需求」「优先级要调」时追加提案；`validate` 也会把事件的 `next_actions` 自动转成提案。
-- agent **不直接改**正式待办清单。由人或一个总控 agent 定期收口 inbox、和用户对齐后统一写入，避免多 agent 并发写冲突。
+- agent 发现「明天要做」「新需求」「优先级要调」时提提案：`memvault propose --agent codex --p P2 "要做的事"`。
+  `validate` 也会把事件的 `next_actions` 自动转成提案。
+- agent **不直接改**正式待办。由人或一个总控 agent 收口：
+
+```bash
+memvault inbox                          # 待收口的提案（按优先级）
+memvault inbox --accept <id> --p P1     # 接受，可顺手调整优先级
+memvault inbox --reject <id> --note "…" # 驳回
+memvault inbox --done <id>              # 完成
+memvault inbox --status accepted        # 正式待办清单
+```
+
+收口时持锁原子改写，不会和 agent 的并发追加冲突。
 
 ### ③ 知识产物 —— 直接落地
 
@@ -84,4 +104,4 @@
 
 > 「我们通过 <记忆主机> 共享记忆。先 SSH 上去读 `<home>/AGENTS.md`，按里面的规矩写留痕、提待办、需要时再查记忆。」
 
-`AGENTS.md` 由你自己维护，内容就是本文的精简版加上主机上的具体路径。
+仓库里的 [templates/AGENTS.md](../templates/AGENTS.md) 就是这份说明的模板：把主机别名和路径填进去，放到记忆主机上即可。

@@ -14,6 +14,7 @@ import os
 from datetime import datetime, timedelta
 
 from .config import settings
+from .fsutil import append_jsonl, dir_lock
 from .schema import normalize_and_validate
 
 
@@ -98,26 +99,21 @@ def event_to_inbox_items(event, date_str):
 
 
 def append_inbox(items):
+    """幂等追加待办提案（与 agent 的 memvault propose 共用同一把目录锁）。"""
     inbox = _p()["inbox"]
     if not items:
         return 0
-    inbox.parent.mkdir(parents=True, exist_ok=True)
-    existing = set()
-    if inbox.exists():
-        for line in inbox.read_text().splitlines():
-            try:
-                existing.add(json.loads(line).get("id"))
-            except (json.JSONDecodeError, AttributeError):
-                pass
-    written = 0
-    with open(inbox, "a") as f:
-        for item in items:
-            if item["id"] not in existing:
-                f.write(json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n")
-                existing.add(item["id"])
-                written += 1
-    os.chmod(inbox, 0o600)
-    return written
+    with dir_lock(inbox.parent):
+        existing = set()
+        if inbox.exists():
+            for line in inbox.read_text().splitlines():
+                try:
+                    existing.add(json.loads(line).get("id"))
+                except (json.JSONDecodeError, AttributeError):
+                    pass
+        fresh = [i for i in items if i["id"] not in existing]
+        append_jsonl(inbox, fresh, locked=True)
+    return len(fresh)
 
 
 def consume(date_str):

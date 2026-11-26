@@ -14,6 +14,7 @@ import re
 from datetime import datetime
 
 from .config import settings
+from .fsutil import append_jsonl, dir_lock
 
 SCHEMA_VERSION = "agent_trace_v1"
 
@@ -88,28 +89,25 @@ def process_date(date_str):
     logs_file = s.path("logs") / f"{date_str}.jsonl"
     logs_file.parent.mkdir(parents=True, exist_ok=True)
     agent = s["sources"]["chat_db"].get("agent", "lark")
-    existing = set()
-    if logs_file.exists():
-        for line in logs_file.read_text().splitlines():
-            try:
-                e = json.loads(line)
-            except json.JSONDecodeError:
+    with dir_lock(logs_file.parent):          # agent 可能正在同时 memvault log
+        existing = set()
+        if logs_file.exists():
+            for line in logs_file.read_text().splitlines():
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(e, dict) and e.get("agent") == agent:
+                    existing.add(e.get("event_id", ""))
+        new_events = []
+        for f in sorted(day_dir.iterdir()):
+            if not f.name.endswith(".md"):
                 continue
-            if isinstance(e, dict) and e.get("agent") == agent:
-                existing.add(e.get("event_id", ""))
-    new_events = []
-    for f in sorted(day_dir.iterdir()):
-        if not f.name.endswith(".md"):
-            continue
-        event = read_raw_file(f)
-        if event and event["event_id"] not in existing:
-            new_events.append(event)
-            existing.add(event["event_id"])
-    if new_events:
-        with open(logs_file, "a") as out:
-            for event in new_events:
-                out.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
-        os.chmod(logs_file, 0o600)
+            event = read_raw_file(f)
+            if event and event["event_id"] not in existing:
+                new_events.append(event)
+                existing.add(event["event_id"])
+        append_jsonl(logs_file, new_events, locked=True)
     print(f"    ✅ {len(new_events)} events written to {logs_file}")
     return len(new_events)
 

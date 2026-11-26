@@ -4,6 +4,9 @@ import sys
 
 COMMANDS = {
     "init": None,
+    "log": "produce:log_main",
+    "propose": "produce:propose_main",
+    "inbox": "produce:inbox_main",
     "collect": "collect",
     "raw-to-log": "raw_to_log",
     "validate": "validate",
@@ -18,6 +21,13 @@ COMMANDS = {
 USAGE = """usage: python -m memvault <command> [args]
 
   init            创建数据目录和 vault 数据库
+
+  日间生产（agent 侧）
+  log             完成任务后留痕（校验通过才写入）
+  propose         提一条待办提案
+  inbox           收口提案：列出 / --accept / --reject / --done
+
+  日间生产（系统侧）与夜间消费
   collect         聊天库 → raw-input/（每 30 分钟）
   validate        logs 校验 + changelog + 待办提案（每 30 分钟）
   raw-to-log      raw-input → logs（每晚）
@@ -45,8 +55,9 @@ def main(argv=None):
             settings().path(name).mkdir(parents=True, exist_ok=True, mode=0o700)
         print(f"✅ vault db ready: {store.init_db()} (config: {settings().source or 'built-in defaults'})")
         return 0
-    module = importlib.import_module(f"memvault.{COMMANDS[cmd]}")
-    return module.main(rest) or 0
+    module_name, _, func = COMMANDS[cmd].partition(":")
+    module = importlib.import_module(f"memvault.{module_name}")
+    return getattr(module, func or "main")(rest) or 0
 
 
 if __name__ == "__main__":

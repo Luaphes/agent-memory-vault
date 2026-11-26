@@ -22,7 +22,7 @@ prompt 不同、来源字段缺失、搜索时还得猜「该搜知识库还是�
 ```text
  数据源                    统一事件层                    知识层
  ─────────                ───────────                  ───────
- agent 完成任务 ─────────┐
+ agent 完成任务 ─ memvault log ─┐
                          ├──▶ logs/YYYY-MM-DD.jsonl ──┬──▶ embed-logs ──▶ 向量索引 log_entries
  聊天机器人消息库         │      (agent_trace_v1)       │                   （按事件语义回溯）
    └─ collect ─▶ raw-input/ ─ raw-to-log ─┘            │
