@@ -62,7 +62,11 @@ bin/memvault init
 
 ```bash
 bin/memvault log --agent codex --scope infra --project home-server \
-  --summary "定时备份从 rsync 改成 restic" --decision "改用 restic" --next "下周验证一次完整恢复"
+  --summary "定时备份从 rsync 改成 restic" \
+  --fact "NAS 可用空间只有 2TB" \
+  --decision "备份工具=restic" --why "去重后体积小" --alt "borg" \
+  --knowledge "rsync 不去重，增量备份会随时间膨胀" \
+  --next "下周验证一次完整恢复"
 
 bin/memvault propose --agent codex --p P1 --project home-server "补一个恢复演练脚本"
 
@@ -70,7 +74,9 @@ bin/memvault inbox                         # 看待收口的提案
 bin/memvault inbox --accept <id> --p P0    # 接受（正式待办：inbox --status accepted）
 ```
 
-`log` 会校验字段，不合规直接报错、不写入；多个 agent 同时写有文件锁保护。
+每条 trace 固定写四类：**事实** `--fact`、**决策** `--decision 主题=决策`（附 `--why` 理由、`--alt` 备选）、
+**知识** `--knowledge`（根因、踩坑、why）、**待办** `--next`。夜间提取把它们当强提示直接采纳。
+`log` 写入前严格校验，不合规直接报错、不写入；多个 agent 同时写有文件锁保护。
 
 ### 夜里：cron 跑消费链
 

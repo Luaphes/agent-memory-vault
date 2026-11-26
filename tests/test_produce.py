@@ -22,11 +22,17 @@ def home(tmp_path):
 
 def test_log_fills_defaults_validates_and_writes(home):
     assert produce.log_main(["--agent", "codex", "--scope", "infra", "--project", "home-server",
-                             "--summary", "换成 restic 备份", "--decision", "用 restic", "--next", "验证恢复"]) == 0
+                             "--summary", "换成 restic 备份", "--fact", "NAS 只有 2TB",
+                             "--decision", "备份工具=restic", "--why", "去重省空间", "--alt", "borg",
+                             "--decision", "保留期=30 天",
+                             "--knowledge", "rsync 不去重，增量会膨胀", "--next", "验证恢复"]) == 0
     files = list(config.settings().path("logs").glob("*.jsonl"))
     event = json.loads(files[0].read_text().splitlines()[0])
     assert event["schema_version"] == "agent_trace_v1" and event["event_id"].startswith("codex_")
     assert event["ts"].endswith(config.settings().tz_text) and event["next_actions"] == ["验证恢复"]
+    assert event["facts"] == ["NAS 只有 2TB"] and event["knowledge"] == ["rsync 不去重，增量会膨胀"]
+    assert event["decisions"] == [{"topic": "备份工具", "decision": "restic", "rationale": "去重省空间",
+                                   "alternatives": "borg"}, {"topic": "保留期", "decision": "30 天"}]
     validate.consume(files[0].stem)                      # 系统侧随后把 next 变成提案
     assert produce.load_inbox()[0]["text"] == "验证恢复"
 
@@ -70,3 +76,16 @@ def test_concurrent_appends_do_not_lose_lines(home):
     inbox = (home / "todos" / "inbox.jsonl").read_text().splitlines()
     assert len(lines) == 10 and len(inbox) == 10
     assert all(json.loads(l) for l in lines + inbox)
+
+
+def test_log_enforces_structured_decisions(home, capsys):
+    base = {"agent": "a", "scope": "infra", "project": "p", "summary": "s"}
+    assert produce.log_main(["--json", json.dumps({**base, "decisions": ["纯字符串决策"]})]) == 2
+    assert "decisions_must_be_objects" in capsys.readouterr().err
+    assert produce.log_main(["--json", json.dumps({**base, "decisions": [{"topic": "t"}]})]) == 2
+    assert produce.log_main(["--json", json.dumps({**base, "facts": [""]})]) == 2
+    with pytest.raises(SystemExit):
+        produce.log_main(["--agent", "a", "--why", "没有前置决策"])
+    with pytest.raises(SystemExit):
+        produce.log_main(["--agent", "a", "--decision", "缺等号"])
+    assert not list(config.settings().path("logs").glob("*.jsonl"))

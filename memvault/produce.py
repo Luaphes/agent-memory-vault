@@ -13,7 +13,7 @@ from datetime import datetime
 
 from .config import settings
 from .fsutil import append_jsonl, dir_lock, rewrite_jsonl
-from .schema import normalize_and_validate
+from .schema import validate_for_write
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
 
@@ -40,14 +40,14 @@ def build_event(fields):
     event.setdefault("type", "completed")
     if event.get("agent") and not event.get("event_id"):
         event["event_id"] = new_id(event["agent"], now)
-    for key in ("details", "decisions", "artifacts", "todo_refs", "next_actions"):
+    for key in ("details", "facts", "decisions", "knowledge", "artifacts", "todo_refs", "next_actions"):
         event.setdefault(key, [])
     return event
 
 
 def write_event(event):
-    """校验后追加到 logs/<ts 的日期>.jsonl；返回 (ok, event_id 或失败原因)。"""
-    normalized, reason = normalize_and_validate(event)
+    """严格校验后追加到 logs/<ts 的日期>.jsonl；返回 (ok, event_id 或失败原因)。"""
+    normalized, reason = validate_for_write(event)
     if normalized is None:
         return False, reason
     logs = settings().path("logs")
@@ -64,21 +64,52 @@ def write_event(event):
     return True, normalized["event_id"]
 
 
+def _parse_decision(text):
+    if "=" not in text:
+        raise ValueError(f"--decision 需要「主题=决策」格式：{text}")
+    topic, decision = (s.strip() for s in text.split("=", 1))
+    return {"topic": topic, "decision": decision}
+
+
 def log_main(argv=None):
     import argparse
-    p = argparse.ArgumentParser(prog="memvault log", description="agent 完成任务后留痕")
+
+    class Decision(argparse.Action):
+        def __call__(self, parser, ns, value, option_string=None):
+            try:
+                ns.decisions.append(_parse_decision(value))
+            except ValueError as e:
+                parser.error(str(e))
+
+    class Attach(argparse.Action):
+        def __call__(self, parser, ns, value, option_string=None):
+            if not ns.decisions:
+                parser.error(f"{option_string} 必须跟在某个 --decision 后面")
+            key = "rationale" if self.dest == "why" else "alternatives"
+            ns.decisions[-1][key] = value
+
+    p = argparse.ArgumentParser(
+        prog="memvault log", description="agent 完成任务后留痕：固定写 事实 / 决策 / 知识 / 待办 四类",
+        epilog='例：memvault log --agent codex --scope infra --project home-server --summary "备份改 restic" '
+               '--fact "NAS 只有 2TB" --decision "备份工具=restic" --why "去重省空间" --alt "borg" '
+               '--knowledge "rsync 不去重，增量会膨胀" --next "下周做一次恢复演练"')
     p.add_argument("--agent", help="agent 名，也是 event_id 前缀")
     p.add_argument("--scope", choices=["infra", "business", "personal"])
     p.add_argument("--project")
     p.add_argument("--summary", help="一句话概述做了什么")
-    p.add_argument("--detail", action="append", default=[], help="可重复")
-    p.add_argument("--decision", action="append", default=[], help="可重复")
-    p.add_argument("--artifact", action="append", default=[], help="产物路径，可重复")
-    p.add_argument("--next", dest="next_actions", action="append", default=[], help="下一步，可重复（会变成待办提案）")
+    p.add_argument("--fact", dest="facts", action="append", default=[], help="事实：偏好、环境、现状（可重复）")
+    p.add_argument("--decision", action=Decision, help="决策：「主题=决策」（可重复）")
+    p.add_argument("--why", action=Attach, help="上一条决策的理由")
+    p.add_argument("--alt", action=Attach, help="上一条决策考虑过的备选")
+    p.add_argument("--knowledge", action="append", default=[], help="知识：根因、踩坑、为什么（可重复）")
+    p.add_argument("--next", dest="next_actions", action="append", default=[], help="待办：下一步，会变成提案（可重复）")
+    p.add_argument("--detail", action="append", default=[], help="其他细节（可重复）")
+    p.add_argument("--artifact", action="append", default=[], help="产物路径（可重复）")
     p.add_argument("--todo-ref", dest="todo_refs", action="append", default=[])
     p.add_argument("--status", default="completed")
     p.add_argument("--reportable", action="store_true", help="infra 事件也进 changelog")
     p.add_argument("--json", help="直接给一整条事件 JSON；用 - 从 stdin 读")
+    p.set_defaults(decisions=[])
     a = p.parse_args(argv)
     if a.json:
         try:
@@ -89,8 +120,8 @@ def log_main(argv=None):
     else:
         fields = {k: v for k, v in {"agent": a.agent, "scope": a.scope, "project": a.project,
                                     "summary": a.summary, "status": a.status}.items() if v}
-        fields.update({"details": a.detail, "decisions": a.decision, "next_actions": a.next_actions,
-                       "todo_refs": a.todo_refs,
+        fields.update({"facts": a.facts, "decisions": a.decisions, "knowledge": a.knowledge,
+                       "next_actions": a.next_actions, "details": a.detail, "todo_refs": a.todo_refs,
                        "artifacts": [{"kind": "file", "path": x} for x in a.artifact]})
         if a.reportable:
             fields["reportable"] = True

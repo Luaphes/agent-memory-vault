@@ -12,8 +12,19 @@
 ```bash
 ssh <HOST> '<REPO>/bin/memvault log --agent <你的名字> --scope infra|business|personal \
   --project "<项目名>" --summary "<一句话：做了什么>" \
-  --detail "<细节>" --decision "<关键决策>" --next "<下一步>"'
+  --fact "<事实>" \
+  --decision "<主题>=<决策>" --why "<理由>" --alt "<备选>" \
+  --knowledge "<根因 / 踩坑 / 为什么>" \
+  --next "<下一步>"'
 ```
+
+固定写四类，每类都可以重复多次，没有就不写：
+- **事实** `--fact`：是什么。用户偏好、环境配置、项目现状
+- **决策** `--decision "主题=决策"`：定了什么。紧跟 `--why` 写理由、`--alt` 写考虑过的备选
+- **知识** `--knowledge`：根因、踩坑、为什么
+- **待办** `--next`：下一步，会自动变成提案
+
+可复用的操作步骤（how）写成你自己的 skill，不要写进 trace。
 
 - 成功会打印 event_id；不合规会直接报错并说明原因，**什么都不会写入**。
 - `--scope personal`：和用户本人有关的偏好、习惯、个人事务，不会出现在工作 changelog 里。

@@ -66,10 +66,13 @@ def _texts(items, key=None):
 
 
 def build_document(event):
-    """summary + 决策 + 细节。decisions 兼容字符串列表与 {topic, decision, alternatives} 结构。"""
+    """summary + 决策 + 事实 + 知识 + 细节。decisions 兼容旧的字符串列表与结构化对象。"""
     parts = [event["summary"]]
     if isinstance(event.get("decisions"), list) and event["decisions"]:
         parts.append("决策: " + "; ".join(_texts(event["decisions"], ("decision", "topic"))))
+    for field, label in (("facts", "事实"), ("knowledge", "知识")):
+        if isinstance(event.get(field), list) and event[field]:
+            parts.append(f"{label}: " + "; ".join(_texts(event[field])))
     if isinstance(event.get("details"), list) and event["details"]:
         parts.append("细节: " + "; ".join(_texts(event["details"])))
     return "\n".join(parts)

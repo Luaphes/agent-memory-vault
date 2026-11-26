@@ -11,11 +11,31 @@
 - 时机：每完成一个用户可见的任务，追加一行。
 - 写法：用命令，不要手写 JSON 追加。命令会补默认值、先校验、不合规直接报错，多个 agent 同时写有文件锁：
 
+### 写什么：固定四类
+
+每条 trace 除了一句话 `summary`，固定按四类写，夜间提取会把它们当作强提示直接采纳：
+
+| 类别 | 字段 | 写什么 | 命令参数 |
+|---|---|---|---|
+| **事实** | `facts` | 是什么：用户偏好、环境配置、项目现状 | `--fact` |
+| **决策** | `decisions` | 定了什么、为什么、还考虑过什么；**必须是结构化对象** `{topic, decision, alternatives, rationale}`，纯字符串已废弃 | `--decision "主题=决策" --why "理由" --alt "备选"` |
+| **知识** | `knowledge` | 根因、踩坑、为什么（why） | `--knowledge` |
+| **待办** | `next_actions` | 下一步；半小时内自动变成 inbox 提案 | `--next` |
+
+**trace 和 skill 的分界**：根因、事实、决策、踩坑和 why 写进 trace，夜里进 vault；
+有明确触发条件、命令、验证步骤的**可复用 how**，写成 agent 的 skill，不要塞进 trace。拿不准时先写 trace。
+
 ```bash
 memvault log --agent codex --scope infra --project home-server \
-  --summary "一句话：做了什么" --detail "细节" --decision "关键决策" --next "下一步"
+  --summary "定时备份从 rsync 改成 restic" \
+  --fact "NAS 可用空间只有 2TB" \
+  --decision "备份工具=restic" --why "去重后体积小" --alt "borg" \
+  --knowledge "rsync 不去重，增量备份会随时间膨胀" \
+  --next "下周做一次完整恢复演练"
 # 或整条传入：echo '<event json>' | memvault log --json -
 ```
+
+写入前会严格校验：缺必填字段、决策不是结构化对象、某一项为空，都会直接报错，一行都不写。
 
 完整事件格式：
 
@@ -28,8 +48,10 @@ memvault log --agent codex --scope infra --project home-server \
   "scope": "infra | business | personal",
   "project": "项目名",
   "summary": "一句话概述做了什么",
-  "details": ["细节"],
-  "decisions": [{"topic": "…", "decision": "…", "alternatives": ["…"]}],
+  "facts": ["事实"],
+  "decisions": [{"topic": "主题", "decision": "决策", "alternatives": "备选", "rationale": "理由"}],
+  "knowledge": ["根因 / 踩坑 / why"],
+  "details": ["其他细节"],
   "artifacts": [{"kind": "file", "path": "…", "description": "…"}],
   "todo_refs": [],
   "next_actions": ["下一步"],

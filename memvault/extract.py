@@ -28,7 +28,7 @@ from .llm import call_llm, clean_llm_json
 from .schema import normalize_and_validate
 
 EXTRACT_SOURCE_PREFIX = "logs_extract_"
-EXTRACTOR_VERSION = "2026-09-23-v3"
+EXTRACTOR_VERSION = "2026-11-26-v4"  # v4：使用 trace 里的 facts / decisions / knowledge
 
 EXTRACT_PROMPT = """你是 vault 提取器。分析以下 Agent 事件日志（{date_str}），提取出有用的知识条目。
 
@@ -36,8 +36,13 @@ EXTRACT_PROMPT = """你是 vault 提取器。分析以下 Agent 事件日志（{
   - agent: 来源 Agent 名称
   - project: 所属项目
   - summary: 事件摘要
-  - details: 详细描述
-  - decisions: 决策列表
+  - facts: agent 写下的事实（偏好、环境、现状）
+  - decisions: 决策（topic / decision / alternatives / rationale）
+  - knowledge: agent 写下的知识（根因、踩坑、为什么）
+  - details: 其他细节
+
+agent 已经写在 facts / decisions / knowledge 里的内容是强提示：优先采纳，可以合并改写得更精炼，
+但不要改变原意；summary / details 里的信息，只有确实有长期价值才提取。
 
 要求提取为三类：
 1. vault_facts — 用户事实（偏好、个人信息、项目细节、环境配置）
@@ -260,7 +265,8 @@ def extract_day(date_str, refresh=True):
     for start in range(0, len(meaningful), size):
         batch, num = meaningful[start:start + size], start // size + 1
         events_json = json.dumps([{k: e.get(k) for k in ("event_id", "agent", "project", "scope", "summary",
-                                                         "decisions", "details") if e.get(k)} for e in batch],
+                                                         "facts", "decisions", "knowledge", "details")
+                                   if e.get(k)} for e in batch],
                                  ensure_ascii=False, indent=2)
         try:
             result = call_llm(EXTRACT_PROMPT.format(date_str=date_str, count=len(batch), events_json=events_json),
