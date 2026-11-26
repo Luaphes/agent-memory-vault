@@ -1,0 +1,63 @@
+# memvault 配置样例：复制为 config.yaml（或 ~/.memvault/config.yaml）后按需修改。
+# 密钥一律通过环境变量提供（或 env_file 指向的 KEY=VALUE 文件），不要写进本文件。
+
+home: ~/.memvault          # 数据根目录；下面 paths 里的相对路径都基于它
+timezone: "+08:00"         # 把无时区的本地时间转成 ISO 时间戳时使用
+env_file: null             # 可选：例如 ~/.memvault/.env
+
+paths:
+  db: vault.db                       # L1：SQLite 持久层
+  logs: data/logs                    # 统一事件日志 YYYY-MM-DD.jsonl（所有 agent 追加写）
+  raw_input: data/raw-input          # 聊天原始消息归档
+  changelog: data/changelog          # 每日变更摘要
+  chroma: data/chromadb              # L2：向量索引
+  todo_inbox: todos/inbox.jsonl      # 待办提案通道
+  shared_memory: shared-memory.md    # L3：短期共享记忆
+  pipeline_logs: data/logs/pipeline  # run-job.sh 写的运行日志（monitor 读）
+
+sources:
+  chat_db:                    # collect 的数据源：含 messages(+sessions) 表的聊天机器人 SQLite
+    path: null                # 例如 ~/bot/state.db；只读打开
+    source_label: feishu      # sessions 表没有标题时的默认来源名
+    agent: lark               # 转成事件时的 agent 名 / event_id 前缀
+
+llm:                          # extract 用：OpenAI 兼容 chat completions
+  base_url: https://api.example.com/v1
+  model: your-chat-model
+  api_key_env: MEMVAULT_LLM_API_KEY
+  temperature: 0.1
+  timeout: 180
+  batch_size: 25
+  extra_body: {}              # 例如 {reasoning_effort: none}：关闭思考，避免挤占输出
+
+embedding:                    # 向量化：OpenAI 兼容 /embeddings（如 bge-m3）
+  base_url: https://api.example.com/v1
+  model: bge-m3
+  api_key_env: MEMVAULT_EMBED_API_KEY
+  timeout: 30
+
+classify:                     # raw-to-log 的 scope 粗分类
+  default_scope: personal
+  business_scope: business
+  business_keywords: [需求, 项目, 团队, 方案, 产品, 上线, 反馈, 审批]
+  ignore_contents: ["reaction:added:THUMBSUP", "-"]
+
+memory:                       # refresh-memory
+  scopes: [personal]
+  max_entries: 100
+  seed_query: 用户习惯 架构设计 关键决策 知识
+
+query:
+  scopes: [personal]
+  similarity_threshold: 0.56  # 余弦相似度；低于它降级关键词搜索。换 embedding 模型后需重新校准
+
+notify:
+  kind: stdout                # stdout | feishu
+  feishu:
+    app_id_env: FEISHU_APP_ID
+    app_secret_env: FEISHU_APP_SECRET
+    chat_id_env: FEISHU_CHAT_ID
+
+monitor:
+  jobs: [raw-to-log, extract, embed-logs, embed-vault, refresh-memory]
+  require_run_record: true

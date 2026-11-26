@@ -1,0 +1,23 @@
+# memvault 定时任务样例（crontab -e）。按需修改路径；MEMVAULT_CONFIG 指向你的 config.yaml。
+# 夜间各环节间隔 5–10 分钟串行；后面的 embed-vault / refresh-memory 是幂等兜底，
+# 即使 extract 自带的刷新失败，也会在这里补上。
+MEMVAULT_CONFIG=/home/you/.memvault/config.yaml
+MV="/home/you/agent-memory-vault/deploy/run-job.sh"
+PY="/home/you/agent-memory-vault/.venv/bin/python -m memvault"
+
+# 采集层 — 每 30 分钟
+*/30 * * * * cd /home/you/agent-memory-vault && $MV collect  $PY collect
+*/30 * * * * cd /home/you/agent-memory-vault && $MV validate $PY validate
+
+# 夜间管线（处理前一天）
+0  3 * * * cd /home/you/agent-memory-vault && $MV raw-to-log     $PY raw-to-log --date $(date -d yesterday +\%F)
+5  3 * * * cd /home/you/agent-memory-vault && $MV extract        $PY extract
+15 3 * * * cd /home/you/agent-memory-vault && $MV embed-logs     $PY embed-logs
+25 3 * * * cd /home/you/agent-memory-vault && $MV embed-vault    $PY embed-vault
+30 3 * * * cd /home/you/agent-memory-vault && $MV refresh-memory $PY refresh-memory
+
+# 早上健康检查（只在异常时推送）
+0 7 * * * cd /home/you/agent-memory-vault && $PY monitor
+
+# 月度维护：回收 SQLite 空闲页
+30 4 1 * * cd /home/you/agent-memory-vault && $MV vacuum bash deploy/vacuum.sh
