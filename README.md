@@ -1,9 +1,38 @@
 # agent-memory-vault
 
-**多 agent 共享记忆管线**：白天各个 agent 和聊天消息统一留痕，夜里用 LLM 提取一次知识，随时可以检索。
-小机器（2 核 2G）上用 cron 就能跑，不需要常驻服务。
+**换一个 agent，还能查到上次为什么这么决定吗？**
 
-*A shared-memory pipeline for multiple AI agents: agents log their work and propose todos during the day; one nightly LLM pass extracts facts / decisions / knowledge with provenance; any agent can query it later. Cron-driven, runs on a 2-core / 2 GB box.*
+比如，昨天的编程助手把备份工具从 rsync 换成了 restic。今天接手的助手可以查到当时的理由、备选方案和待办，还能沿着 `trace_id` 找回原始记录。
+
+*Shared memory for AI agents. Log a decision in one session, find it in another, and follow the result back to the original event.*
+
+## 先试一次，无需 API Key
+
+在 macOS 或 Linux 上使用 Python 3.10+。以下示例只安装命令行演示需要的 PyYAML，用临时目录写入一条模拟记录，不连接聊天库或模型。
+
+```bash
+git clone https://github.com/Luaphes/agent-memory-vault.git
+cd agent-memory-vault
+python3 -m venv .venv
+.venv/bin/python -m pip install 'pyyaml>=6'
+
+(
+  set -e
+  unset MEMVAULT_REMOTE
+  demo=$(mktemp -d)
+  export MEMVAULT_CONFIG="$demo/config.yaml"
+  printf 'home: "%s"\n' "$demo" > "$MEMVAULT_CONFIG"
+  bin/memvault init
+  id=$(bin/memvault log --agent builder --scope personal --project demo \
+    --summary "备份工具从 rsync 换成 restic" \
+    --decision "备份工具=restic" --why "减少重复存储" --alt "继续使用 rsync" \
+    --next "做一次恢复演练")
+  bin/memvault grep restic
+  bin/memvault show "$id"
+)
+```
+
+`grep` 会列出摘要和事件 ID，`show` 会显示完整记录，其中包含理由「减少重复存储」。退出括号里的子 shell 后，临时配置不再生效。想试语义检索，可以直接运行下方的端到端测试。
 
 ## 解决什么问题
 
@@ -46,36 +75,51 @@
   - `memvault-recall`：按层召回的 SOP（按意图选入口、知识→原文回溯、不编造）
   - `memvault-ops`：管线运维与排障
 
-## 快速开始
+## 接入自己的数据
+
+以下步骤从仓库根目录开始，沿用上面的虚拟环境。默认安装支持记录、待办、聊天模型提取、SQLite 关键词搜索和共享摘要。
 
 ```bash
-git clone <this repo> && cd agent-memory-vault
-python3 -m venv .venv && .venv/bin/pip install -e .    # 安装后有 memvault 命令；或 pip install -r requirements.txt
+.venv/bin/python -m pip install -e .
 
-mkdir -p ~/.memvault && cp config.example.yaml ~/.memvault/config.yaml
-# 编辑 ~/.memvault/config.yaml：llm / embedding 的 base_url 与 model；聊天数据源路径（可选）
-export MEMVAULT_LLM_API_KEY=...      # 提取用的 chat 模型
-export MEMVAULT_EMBED_API_KEY=...    # embedding 模型
-
+mkdir -p -m 700 ~/.memvault
+export MEMVAULT_CONFIG="$HOME/.memvault/config.yaml"
+test -e "$MEMVAULT_CONFIG" || cp config.example.yaml "$MEMVAULT_CONFIG"
 bin/memvault init
 ```
 
-`bin/memvault` 会自动使用仓库里的 `.venv`，从任何目录、或通过 ssh 远程都能直接调用。
+`bin/memvault` 自动使用仓库里的 `.venv`。要运行 `extract`，先在配置里设置可信的 `llm.base_url` 和 `llm.model`，通过环境变量 `MEMVAULT_LLM_API_KEY` 提供密钥。示例中的占位地址不会收到请求。
+
+### 可选的本地向量索引
+
+默认不安装 ChromaDB。安装前请查阅 [ChromaDB 服务端安全公告](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) 和 [orjson 安全公告](https://github.com/advisories/GHSA-x24x-6cph-g679)。本项目使用本机 `PersistentClient`，无需启动 Chroma 服务。仅使用自己创建的索引和可信数据，不要将服务暴露到网络。
+
+```bash
+.venv/bin/python -m pip install --prefer-binary -e '.[vector]'
+```
+
+配置 `embedding.base_url`、`embedding.model` 和环境变量 `MEMVAULT_EMBED_API_KEY`。语义检索会把查询交给这个端点。要完全留在本机，请使用本地模型或下方的关键词检索。
+
+### 数据会去哪里
+
+- **本地存储**。默认数据目录为 `~/.memvault`。使用同一目录的 agent 应相互信任。`query.scopes` 和 `memory.scopes` 控制检索与摘要，不能提供用户之间的权限隔离。`grep` 和 `show` 直接读取原始日志。
+- **外部调用**。`extract` 会把合规事件的摘要、详情等发给配置的聊天模型。向量化和语义检索会把相应文本或查询发给 embedding 服务。接入真实消息前先确认授权、端点和服务商的数据保留方式。仅做本地查询时，使用 `query --keyword` 搜知识库，使用 `grep` 搜原始事件。
+- **配置与清理**。用 `MEMVAULT_CONFIG` 指向可信配置。指定的文件缺失时，程序会停止。未指定时会优先读取当前目录的 `config.yaml`。停用知识条目只影响后续召回，删除数据还需核对原始输入、事件、待办、SQLite、向量库、共享摘要和备份。
 
 ### 白天：agent 留痕和提案
 
 ```bash
-bin/memvault log --agent codex --scope infra --project home-server \
+bin/memvault log --agent codex --scope personal --project home-server \
   --summary "定时备份从 rsync 改成 restic" \
   --fact "NAS 可用空间只有 2TB" \
   --decision "备份工具=restic" --why "去重后体积小" --alt "borg" \
   --knowledge "rsync 不去重，增量备份会随时间膨胀" \
   --next "下周验证一次完整恢复"
 
-bin/memvault propose --agent codex --p P1 --project home-server "补一个恢复演练脚本"
+proposal=$(bin/memvault propose --agent codex --p P1 --scope personal --project home-server "补一个恢复演练脚本")
 
 bin/memvault inbox                         # 看待收口的提案
-bin/memvault inbox --accept <id> --p P0    # 接受（正式待办：inbox --status accepted）
+bin/memvault inbox --accept "$proposal" --p P0  # 接受刚才的提案
 ```
 
 每条 trace 固定写四类：**事实** `--fact`、**决策** `--decision 主题=决策`（附 `--why` 理由、`--alt` 备选）、
@@ -84,18 +128,21 @@ bin/memvault inbox --accept <id> --p P0    # 接受（正式待办：inbox --sta
 
 ### 夜里：cron 跑消费链
 
-参考 [deploy/crontab.example](deploy/crontab.example)，每个任务用 `deploy/run-job.sh` 包一层（monitor 依赖它写的运行标记）。手动试跑：
+默认处理昨天的日志。提取成功后会刷新共享摘要。如果安装了向量依赖，还会更新知识库索引。
 
 ```bash
-bin/memvault extract --date 2026-01-15 && bin/memvault embed-vault && bin/memvault refresh-memory
+bin/memvault extract
 ```
+
+[定时任务样例](deploy/crontab.example) 包含向量索引任务。使用基础版时，跳过 `embed-logs` 和 `embed-vault`，同时从配置的 `monitor.jobs` 中移除这两项。保留 `deploy/run-job.sh`，监控会读取它写的运行标记。
 
 ### 随时：查记忆
 
 ```bash
 bin/memvault memory 备份                   # L3：共享缓存按关键词过滤
-bin/memvault query "备份方案"              # L4：知识库语义检索（结果带 id:<trace_id>）
-bin/memvault show <trace_id>               # L4→L5：回溯原始完整事件
+bin/memvault query --keyword "restic"      # 本地查知识库
+bin/memvault query "备份方案"              # 安装向量依赖后使用语义检索，默认回退到关键词
+# bin/memvault show "替换为上一步返回的事件 ID"  # 回溯原始完整事件
 bin/memvault grep restic --days 30         # L5：原始事件关键词搜索
 ```
 
@@ -126,17 +173,19 @@ bin/memvault embed-vault            # 重建向量索引
 
 ## 依赖与模型
 
-- Python 3.10+，`pyyaml`、`requests`、`chromadb`
+- Python 3.10+，`pyyaml`、`requests`，向量检索另需 `chromadb`
 - 任意 OpenAI 兼容的 chat 接口（提取）和 `/embeddings` 接口（向量化，原部署用 bge-m3）
-- 密钥只从环境变量读取，配置文件里只写环境变量名
+- 密钥通过环境变量或本机私有的 `env_file` 提供，配置文件里只写环境变量名和文件路径
 
 ## 测试
 
 ```bash
-.venv/bin/pip install pytest && .venv/bin/python -m pytest -q
+.venv/bin/python -m pip install -e '.[test]'
+.venv/bin/python -m pytest -q
 ```
 
-端到端测试会起一个本地假的 OpenAI 兼容服务，配合真实的 ChromaDB 跑通整条夜间链和语义检索（没装 chromadb 时自动跳过）。
+要同时跑向量检索测试，先按上方说明安装 `.[vector]`。端到端测试使用本地模拟的 OpenAI 兼容服务和真实的 ChromaDB，不需要 API 密钥。未安装 ChromaDB 时，pytest 会跳过该测试模块。
+
 其余离线测试覆盖：事件校验；`log` 的默认值填充、拒绝不合规和重复事件；提案的收口流程；
 多进程并发追加不丢行；raw-to-log 的确定性 ID；validate 的隔离 / changelog / 提案；
 extract 的来源绑定与幂等，以及编造来源时整批拒绝；monitor 的日志解析。

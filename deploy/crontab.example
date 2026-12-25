@@ -1,4 +1,5 @@
 # memvault 定时任务样例（crontab -e）。按需修改路径；MEMVAULT_CONFIG 指向你的 config.yaml。
+# 基础版请跳过 embed-logs 和 embed-vault，并从 monitor.jobs 移除这两项。
 # 夜间各环节间隔 5–10 分钟串行；后面的 embed-vault / refresh-memory 是幂等兜底，
 # 即使 extract 自带的刷新失败，也会在这里补上。
 MEMVAULT_CONFIG=/home/you/.memvault/config.yaml

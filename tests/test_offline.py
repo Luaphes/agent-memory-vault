@@ -5,6 +5,7 @@
 import json
 import shutil
 import sqlite3
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -24,6 +25,18 @@ def home(tmp_path):
     store.init_db()
     yield tmp_path
     config.reset(None)
+
+
+@pytest.mark.parametrize("source", ["argument", "environment"])
+def test_missing_explicit_config_never_uses_working_directory(tmp_path, monkeypatch, source):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text("home: unexpected\n")
+    missing = str(tmp_path / "missing.yaml")
+    monkeypatch.delenv("MEMVAULT_CONFIG", raising=False)
+    if source == "environment":
+        monkeypatch.setenv("MEMVAULT_CONFIG", missing)
+    with pytest.raises(FileNotFoundError):
+        config.load(missing if source == "argument" else None)
 
 
 def test_schema_rules():
@@ -92,6 +105,58 @@ def test_extract_binds_provenance_and_is_idempotent(home, monkeypatch):
         f.write("\n")
     assert extract.extract_day(DAY, refresh=False) == -1         # 输入变了：拒绝静默重放
     assert len(calls) == 1
+
+
+def test_extract_without_vector_extra_updates_sqlite_memory(home, monkeypatch):
+    from memvault import query
+
+    _seed_logs()
+    reply = {"facts": [{"content": "先结论后理由", "trace_id": "assistant_20260115_213000_d4e5f6"}],
+             "decisions": [], "knowledge": []}
+    monkeypatch.setattr(extract, "call_llm", lambda *args: json.dumps(reply))
+    monkeypatch.setitem(sys.modules, "chromadb", None)
+    assert extract.extract_day(DAY) == 1
+    assert "先结论后理由" in config.settings().path("shared_memory").read_text()
+    assert query.keyword_search("先结论")[0]["event_id"] == "assistant_20260115_213000_d4e5f6"
+
+
+def test_vector_only_commands_explain_missing_extra(home, monkeypatch, capsys):
+    from memvault import __main__ as cli
+
+    monkeypatch.delenv("MEMVAULT_REMOTE", raising=False)
+    monkeypatch.setitem(sys.modules, "chromadb", None)
+    for name in ("embed-vault", "embed-logs"):
+        assert cli.main([name]) == 2
+        assert "[vector]" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        cli.main(["query", "example", "--target", "logs"])
+    assert "[vector]" in capsys.readouterr().err
+
+
+def test_placeholder_endpoints_never_receive_data(home, monkeypatch):
+    from memvault import embed, llm
+
+    monkeypatch.setenv("MEMVAULT_LLM_API_KEY", "test")
+    monkeypatch.setattr("requests.post", lambda *a, **kw: pytest.fail("unexpected model request"))
+    with pytest.raises(RuntimeError, match="base_url"):
+        llm.call_llm("example")
+    with pytest.raises(RuntimeError, match="base_url"):
+        embed.embed_text("example")
+
+
+def test_model_errors_do_not_print_response_body(home, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from memvault import embed, llm
+
+    for section in ("llm", "embedding"):
+        config.settings()[section]["base_url"] = "http://127.0.0.1"
+    monkeypatch.setenv("MEMVAULT_LLM_API_KEY", "test")
+    response = SimpleNamespace(status_code=400, text="private input echoed back")
+    monkeypatch.setattr("requests.post", lambda *a, **kw: response)
+    assert llm.call_llm("example") is None
+    assert embed.embed_texts(["example"]) == []
+    err = capsys.readouterr().err
+    assert err.count("400") == 2 and "private input" not in err
 
 
 def test_extract_rejects_unknown_trace_id_and_writes_nothing(home, monkeypatch):

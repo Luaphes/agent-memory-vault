@@ -47,6 +47,16 @@ def test_grep_and_memory_filter(home, capsys):
     assert "memvault query" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("target", ["logs", "all"])
+def test_keyword_never_falls_through_to_semantic_search(home, target, monkeypatch):
+    from memvault import query
+
+    monkeypatch.setattr(query, "vector_search", lambda *a, **kw: pytest.fail("unexpected semantic search"))
+    with pytest.raises(SystemExit) as exc:
+        query.main(["example", "--keyword", "--target", target])
+    assert exc.value.code == 2
+
+
 def test_remote_mode_forwards_over_ssh(home, monkeypatch):
     calls = []
     monkeypatch.setenv("MEMVAULT_REMOTE", "memhost:/srv/amv/bin/memvault")

@@ -8,6 +8,7 @@ import os
 import shlex
 import subprocess
 import sys
+from importlib.util import find_spec
 
 COMMANDS = {
     "init": None,
@@ -70,6 +71,9 @@ def main(argv=None):
     if remote:
         host, _, remote_bin = remote.partition(":")
         return subprocess.call(["ssh", host, shlex.join([remote_bin or "memvault", *argv])])
+    if cmd in ("embed-logs", "embed-vault") and find_spec("chromadb") is None:
+        print("This command requires the optional [vector] dependencies. See README.md.", file=sys.stderr)
+        return 2
     if cmd == "init":
         from . import store
         from .config import settings

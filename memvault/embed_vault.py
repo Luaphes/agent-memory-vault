@@ -12,6 +12,7 @@ import time
 
 from . import store
 from .embed import embed_texts, get_chroma_collection
+from .query import scope_where
 
 BATCH = 32
 
@@ -103,7 +104,7 @@ def test_query(text, n=5):
     if not vec:
         print("❌ Query embedding failed")
         return 1
-    res = collection.query(query_embeddings=vec, n_results=min(n, collection.count()))
+    res = collection.query(query_embeddings=vec, n_results=min(n, collection.count()), where=scope_where("vault"))
     for i, (doc, meta, dist) in enumerate(zip(res["documents"][0], res["metadatas"][0], res["distances"][0]), 1):
         print(f"  #{i} ({1 - dist:.4f}) [{meta['type']}] {doc[:120]}")
     return 0

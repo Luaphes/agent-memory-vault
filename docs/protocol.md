@@ -63,10 +63,9 @@ memvault log --agent codex --scope infra --project home-server \
 必填：`schema_version / event_id / ts / agent / scope / project / summary / status`。
 `event_id` 用 agent 名作前缀，全局唯一。不合规的行会进 `quarantine/`，不会卡住管线，但也不会进知识库。
 
-`scope` 决定去向：
-- `personal`：进知识库和共享记忆，**不进** changelog（隐私隔离）；
-- `business`：进 changelog；
-- `infra`：只有 `reportable: true` 才进 changelog。
+`scope` 决定哪些事件写入 changelog。默认跳过 `personal`，收录 `business`，仅在 `reportable: true` 时收录 `infra`。
+
+三类事件都可能发给配置的模型并写入知识库。`query.scopes` 和 `memory.scopes` 分别过滤检索结果和共享摘要。`grep`、`show` 可以直接读取原始事件。需要权限隔离时，请使用独立的数据目录和系统账户。
 
 ### ② inbox —— 待办提案
 

@@ -23,13 +23,14 @@ def call_llm(prompt, system=None):
     # 例如 {"reasoning_effort": "none"}：语义提取类调用关闭思考，避免思考内容挤占输出导致截断
     body.update(cfg.get("extra_body") or {})
     resp = requests.post(
-        f"{cfg['base_url'].rstrip('/')}/chat/completions",
+        f"{settings().model_url('llm')}/chat/completions",
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         json=body,
+        allow_redirects=False,
         timeout=cfg.get("timeout", 180),
     )
     if resp.status_code != 200:
-        print(f"❌ LLM API error: {resp.status_code} {resp.text[:200]}", file=sys.stderr)
+        print(f"❌ LLM API error: {resp.status_code}", file=sys.stderr)
         return None
     return resp.json()["choices"][0]["message"]["content"]
 

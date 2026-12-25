@@ -5,7 +5,7 @@
   memvault query "<问题>" --target all    # 合并
   echo "<问题>" | memvault query          # 也可从 stdin 读
 
-远程 agent 用法：ssh <host> 'memvault query "<问题>"'。纯文本输出，零模型 token 开销。
+远程 agent 用法：ssh <host> 'memvault query "<问题>"'。语义检索调用 embedding 服务，--keyword 仅查本地知识库。
 
 检索规则：
   - top1 相似度 < query.similarity_threshold → 判为不相关，降级字面关键词搜索
@@ -16,23 +16,24 @@
 """
 import sqlite3
 import sys
+from importlib.util import find_spec
 
 from . import store
 from .config import settings
 from .embed import embed_text, get_chroma_collection
 
 
-def _scope_where():
+def scope_where(collection_name):
     scopes = list(settings()["query"]["scopes"])
     cond = {"scope": scopes[0]} if len(scopes) == 1 else {"scope": {"$in": scopes}}
-    return {"$and": [cond, {"active": 1}]}, scopes
+    return {"$and": [cond, {"active": 1}]} if collection_name == "vault" else cond
 
 
 def keyword_search(query, limit=5):
     terms = [t for t in query.split() if t.strip()]
     if not terms:
         return []
-    _, scopes = _scope_where()
+    scopes = list(settings()["query"]["scopes"])
     conn = store.connect(readonly=True)
     conn.row_factory = sqlite3.Row
     results = []
@@ -53,7 +54,7 @@ def keyword_search(query, limit=5):
     return results[:limit]
 
 
-def vector_search(query, collection_name="vault", limit=5, where=None):
+def vector_search(query, collection_name="vault", limit=5):
     try:
         collection = get_chroma_collection(collection_name)
         if collection.count() == 0:
@@ -62,9 +63,7 @@ def vector_search(query, collection_name="vault", limit=5, where=None):
         if not vec:
             return None
         args = {"query_embeddings": [vec], "n_results": min(limit, collection.count())}
-        flt = _scope_where()[0] if collection_name == "vault" else where
-        if flt:
-            args["where"] = flt
+        args["where"] = scope_where(collection_name)
         res = collection.query(**args)
     except Exception:  # noqa: BLE001
         return None
@@ -113,6 +112,10 @@ def main(argv=None):
     p.add_argument("--keyword", action="store_true", help="跳过向量检索，直接关键词搜索")
     p.add_argument("--target", choices=["vault", "logs", "all"], default="vault")
     a = p.parse_args(argv)
+    if a.keyword and a.target != "vault":
+        p.error("--keyword only supports --target vault. Use memvault grep for local log search.")
+    if a.target != "vault" and find_spec("chromadb") is None:
+        p.error("Log vector search requires the [vector] extra. Use memvault grep for local log search.")
     query = a.query or sys.stdin.read().strip()
     if not query:
         print('❌ Usage: memvault query "<query>"')
@@ -139,11 +142,9 @@ def main(argv=None):
         results = vector_search(query, "log_entries", a.limit)
         print_results(results, "logs semantic") if results else print(f"❌ No results found in logs for: {query}")
     else:
-        scopes = list(settings()["query"]["scopes"])
-        where = {"scope": scopes[0]} if len(scopes) == 1 else {"scope": {"$in": scopes}}
         merged = []
-        for name, label, w in (("vault", "vault", None), ("log_entries", "logs", where)):
-            for r in vector_search(query, name, a.limit, where=w) or []:
+        for name, label in (("vault", "vault"), ("log_entries", "logs")):
+            for r in vector_search(query, name, a.limit) or []:
                 r["_source"] = label
                 merged.append(r)
         merged.sort(key=lambda x: x.get("score", 0), reverse=True)

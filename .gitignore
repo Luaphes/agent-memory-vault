@@ -1,11 +1,15 @@
 # 本地配置与密钥
 config.yaml
 .env
+.env.*
+!.env.example
 *.env
 
 # 数据（绝不入库）
 *.db
+*.db-*
 *.sqlite3
+*.sqlite3-*
 data/
 todos/
 shared-memory.md
@@ -16,3 +20,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+*.egg-info/
+build/
+dist/

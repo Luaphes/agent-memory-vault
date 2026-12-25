@@ -102,6 +102,30 @@ def test_nightly_chain_end_to_end(env, capsys):
     assert "low confidence" in out or "keyword" in out or "No results" in out   # 低相似度不会冒充高置信
 
 
+def test_log_search_respects_configured_scopes(env, capsys):
+    assert embed_logs.process_date("2026-01-15") == 2
+    config.settings()["query"]["scopes"] = ["personal"]
+    capsys.readouterr()
+    for target in ("logs", "all"):
+        assert query.main(["备份 restic", "--target", target]) == 0
+        out = capsys.readouterr().out
+        assert "assistant_20260115_213000_d4e5f6" in out
+        assert "codex_20260115_101200_a1b2c3" not in out
+
+    config.settings()["query"]["scopes"] = ["personal", "infra"]
+    assert query.main(["备份 restic", "--target", "logs"]) == 0
+    assert "codex_20260115_101200_a1b2c3" in capsys.readouterr().out
+
+
+def test_diagnostic_query_uses_vault_filters(env, capsys):
+    extract.extract_day("2026-01-15")
+    config.settings()["query"]["scopes"] = ["personal"]
+    capsys.readouterr()
+    assert embed_vault.test_query("备份工具 restic") == 0
+    out = capsys.readouterr().out
+    assert "用户偏好" in out and "restic" not in out
+
+
 def test_soft_deleted_entries_leave_recall(env, capsys):
     extract.extract_day("2026-01-15")
     conn = store.connect()

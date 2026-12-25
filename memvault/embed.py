@@ -34,14 +34,15 @@ def embed_texts(texts):
     import requests
     cfg = settings()["embedding"]
     resp = requests.post(
-        f"{cfg['base_url'].rstrip('/')}/embeddings",
+        f"{settings().model_url('embedding')}/embeddings",
         headers={"Authorization": f"Bearer {settings().secret(cfg['api_key_env'])}",
                  "Content-Type": "application/json"},
         json={"model": cfg["model"], "input": texts, "encoding_format": "float"},
+        allow_redirects=False,
         timeout=cfg.get("timeout", 30),
     )
     if resp.status_code != 200:
-        print(f"❌ Embedding API error: {resp.status_code} {resp.text[:200]}", file=sys.stderr)
+        print(f"❌ Embedding API error: {resp.status_code}", file=sys.stderr)
         return []
     return [d["embedding"] for d in resp.json()["data"]]
 

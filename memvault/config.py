@@ -4,7 +4,7 @@
   1. 环境变量 MEMVAULT_CONFIG 指定的文件
   2. 当前目录 ./config.yaml
   3. ~/.memvault/config.yaml
-找不到时使用内置默认值（适合本地试跑）。
+未指定路径且找不到默认配置时使用内置默认值。显式指定的文件缺失时停止。
 """
 import copy
 import os
@@ -123,6 +123,12 @@ class Settings:
     def __getitem__(self, key):
         return self.data[key]
 
+    def model_url(self, section):
+        url = (self[section].get("base_url") or "").strip().rstrip("/")
+        if not url or url == DEFAULTS[section]["base_url"]:
+            raise RuntimeError(f"Configure {section}.base_url before sending model requests")
+        return url
+
     def path(self, name):
         """config 里 paths.<name> 解析成绝对路径（相对路径基于 home）。"""
         value = Path(os.path.expanduser(self.data["paths"][name]))
@@ -139,10 +145,10 @@ _settings = None
 
 
 def load(path=None):
-    candidates = [path, os.environ.get("MEMVAULT_CONFIG"), "config.yaml",
-                  os.path.expanduser("~/.memvault/config.yaml")]
+    explicit = path or os.environ.get("MEMVAULT_CONFIG")
+    candidates = [explicit] if explicit else ["config.yaml", os.path.expanduser("~/.memvault/config.yaml")]
     for candidate in candidates:
-        if candidate and Path(candidate).exists():
+        if explicit or Path(candidate).exists():
             with open(candidate, encoding="utf-8") as f:
                 return Settings(_merge(DEFAULTS, yaml.safe_load(f) or {}), source=str(candidate))
     return Settings(copy.deepcopy(DEFAULTS))

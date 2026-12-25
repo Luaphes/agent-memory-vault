@@ -20,6 +20,7 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta
+from importlib.util import find_spec
 
 from . import store
 from .config import settings
@@ -220,7 +221,10 @@ def _write_tx(conn, extracted, date_str, input_sha256, event_count, batch_count)
 def trigger_refresh():
     """提取完成后刷新向量索引 + 共享记忆（失败不影响已写入的 vault，夜间兜底任务会重试）。"""
     from . import embed_vault, memory
-    for label, fn in (("embed-vault", embed_vault.backfill), ("refresh-memory", memory.refresh)):
+    steps = [("refresh-memory", memory.refresh)]
+    if find_spec("chromadb") is not None:
+        steps.insert(0, ("embed-vault", embed_vault.backfill))
+    for label, fn in steps:
         try:
             fn()
             print(f"    ✅ {label} done")
@@ -307,8 +311,8 @@ def extract_day(date_str, refresh=True):
     print(f"    ✅ {written} vault entries ({len(acc['facts'])} facts + {len(acc['decisions'])} decisions"
           f" + {len(acc['knowledge'])} knowledge)")
     if written > 0 and refresh:
-        print("    ✅ vector index + shared memory refreshed" if trigger_refresh()
-              else "    ❌ Refresh failed, nightly embed-vault / refresh-memory will retry")
+        if not trigger_refresh():
+            print("    ❌ Refresh failed. Check the configured refresh jobs.")
     return written
 
 
